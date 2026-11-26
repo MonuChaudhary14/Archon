@@ -45,9 +45,12 @@ type TranscribeResponse struct {
 // @Failure      500 {object} map[string]string "{"error": "..."}"
 // @Router       /api/v1/voice/transcribe [post]
 func (h *Handler) Transcribe(c *gin.Context) {
+	// Limit incoming audio upload size to 10MB to protect server memory
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 10<<20)
+
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "missing 'file' field in multipart form"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing 'file' field in multipart form or audio exceeds 10MB limit"})
 		return
 	}
 
