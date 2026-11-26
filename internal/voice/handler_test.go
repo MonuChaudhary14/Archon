@@ -20,6 +20,7 @@ type mockVoiceService struct {
 	transcribeErr  error
 	synthesizeData string
 	synthesizeRate int
+	synthesizeMime string
 	synthesizeErr  error
 }
 
@@ -30,11 +31,15 @@ func (m *mockVoiceService) TranscribeAudio(ctx context.Context, reader io.Reader
 	return m.transcribeText, nil
 }
 
-func (m *mockVoiceService) SynthesizeSpeech(ctx context.Context, text string, voice string) (string, int, error) {
+func (m *mockVoiceService) SynthesizeSpeech(ctx context.Context, text string, voice string) (string, int, string, error) {
 	if m.synthesizeErr != nil {
-		return "", 0, m.synthesizeErr
+		return "", 0, "", m.synthesizeErr
 	}
-	return m.synthesizeData, m.synthesizeRate, nil
+	mime := m.synthesizeMime
+	if mime == "" {
+		mime = "audio/pcm;rate=24000"
+	}
+	return m.synthesizeData, m.synthesizeRate, mime, nil
 }
 
 func TestVoiceHandler_Transcribe(t *testing.T) {

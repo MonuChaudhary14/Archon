@@ -3,11 +3,14 @@ package voice
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -16,7 +19,7 @@ import (
 
 type Service interface {
 	TranscribeAudio(ctx context.Context, reader io.Reader, filename string) (string, error)
-	SynthesizeSpeech(ctx context.Context, text string, voice string) (string, int, error)
+	SynthesizeSpeech(ctx context.Context, text string, voice string) (string, int, string, error)
 }
 
 type serviceImpl struct {
@@ -167,16 +170,7 @@ type geminiTTSResponse struct {
 	} `json:"error,omitempty"`
 }
 
-func (s *serviceImpl) SynthesizeSpeech(ctx context.Context, text string, voice string) (string, int, error) {
-	keys := s.getAllGeminiKeys()
-	if len(keys) == 0 {
-		return "", 0, fmt.Errorf("GEMINI_API_KEYS not configured on server")
-	}
-
-	if voice == "" {
-		voice = "Puck"
-	}
-
+func (s *serviceImpl) SynthesizeSpeech(ctx context.Context, text string, voice string) (string, int, string, error) {
 	// Optimize text for speech: cap at ~250 characters (1-2 core sentences) for instant sub-second response
 	trimmedText := strings.TrimSpace(text)
 	if len(trimmedText) > 250 {
@@ -188,20 +182,64 @@ func (s *serviceImpl) SynthesizeSpeech(ctx context.Context, text string, voice s
 		}
 	}
 
-	// Rotate starting key and failover across all keys if quota/rate limit error occurs
-	startIdx := int(atomic.AddUint64(&s.keyIndex, 1) - 1) % len(keys)
-	var lastErr error
-
-	for i := 0; i < len(keys); i++ {
-		currentKey := keys[(startIdx+i)%len(keys)]
-		audio, rate, err := s.synthesizeWithKey(ctx, trimmedText, voice, currentKey)
-		if err == nil {
-			return audio, rate, nil
-		}
-		lastErr = err
+	if trimmedText == "" {
+		return "", 0, "", fmt.Errorf("text cannot be empty")
 	}
 
-	return "", 0, fmt.Errorf("gemini tts failed across all keys: %w", lastErr)
+	keys := s.getAllGeminiKeys()
+	if len(keys) > 0 {
+		if voice == "" {
+			voice = "Puck"
+		}
+
+		startIdx := int(atomic.AddUint64(&s.keyIndex, 1) - 1) % len(keys)
+		for i := 0; i < len(keys); i++ {
+			currentKey := keys[(startIdx+i)%len(keys)]
+			audio, rate, err := s.synthesizeWithKey(ctx, trimmedText, voice, currentKey)
+			if err == nil {
+				return audio, rate, "audio/pcm;rate=24000", nil
+			}
+			log.Printf("[Voice] Gemini TTS key %d failed (%v), trying next or fallback...", i, err)
+		}
+	}
+
+	// Failover: High-reliability Google TTS returning MP3 audio
+	log.Printf("[Voice] Using high-reliability fallback TTS for text: %q", trimmedText)
+	audio, rate, mimeType, err := s.synthesizeWithFallback(ctx, trimmedText)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("all tts providers failed: %w", err)
+	}
+	return audio, rate, mimeType, nil
+}
+
+func (s *serviceImpl) synthesizeWithFallback(ctx context.Context, text string) (string, int, string, error) {
+	ttsURL := fmt.Sprintf("https://translate.google.com/translate_tts?ie=UTF-8&q=%s&tl=en&client=tw-ob", url.QueryEscape(text))
+	req, err := http.NewRequestWithContext(ctx, "GET", ttsURL, nil)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("failed to create fallback tts request: %w", err)
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("fallback tts request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", 0, "", fmt.Errorf("fallback tts returned status %d", resp.StatusCode)
+	}
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("failed to read fallback tts audio: %w", err)
+	}
+
+	if len(data) == 0 {
+		return "", 0, "", fmt.Errorf("empty audio data returned by fallback tts")
+	}
+
+	return base64.StdEncoding.EncodeToString(data), 24000, "audio/mpeg", nil
 }
 
 func (s *serviceImpl) synthesizeWithKey(ctx context.Context, text string, voice string, apiKey string) (string, int, error) {

@@ -98,26 +98,21 @@ func (h *Handler) Synthesize(c *gin.Context) {
 		return
 	}
 
-	trimmedText := strings.TrimSpace(req.Text)
-	if trimmedText == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "'text' field cannot be empty"})
+	if strings.TrimSpace(req.Text) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "text cannot be empty"})
 		return
 	}
 
-	voice := req.Voice
-	if voice == "" {
-		voice = "Puck"
-	}
-
-	audioBase64, sampleRate, err := h.service.SynthesizeSpeech(c.Request.Context(), trimmedText, voice)
+	audio, rate, mimeType, err := h.service.SynthesizeSpeech(c.Request.Context(), req.Text, req.Voice)
 	if err != nil {
+		log.Printf("[Voice] Speech synthesis error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
 	c.JSON(http.StatusOK, SynthesizeResponse{
-		Audio:      audioBase64,
-		SampleRate: sampleRate,
-		MimeType:   "audio/pcm;rate=24000",
+		Audio:      audio,
+		SampleRate: rate,
+		MimeType:   mimeType,
 	})
 }
