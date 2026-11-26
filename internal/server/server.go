@@ -17,6 +17,7 @@ import (
 	"github.com/MonuChaudhary14/Archon/internal/quiz"
 	"github.com/MonuChaudhary14/Archon/internal/reports"
 	"github.com/MonuChaudhary14/Archon/internal/settings"
+	"github.com/MonuChaudhary14/Archon/internal/voice"
 	"github.com/MonuChaudhary14/Archon/pkg/config"
 	"github.com/MonuChaudhary14/Archon/pkg/middleware"
 	"github.com/MonuChaudhary14/Archon/pkg/ratelimit"
@@ -120,6 +121,9 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	settingsService := settings.NewService(settingsRepo)
 	settingsHandler := settings.NewHandler(settingsService)
 
+	voiceService := voice.NewService()
+	voiceHandler := voice.NewHandler(voiceService)
+
 	apiLimiter := ratelimit.NewRedisSlidingWindowLimiter(redisClient)
 
 	v1 := router.Group("/api/v1")
@@ -138,6 +142,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 		analyticsHandler.RegisterRoutes(v1)
 		quizHandler.RegisterRoutes(v1)
 		settingsHandler.RegisterRoutes(v1)
+		voiceHandler.RegisterRoutes(v1)
 	}
 
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
