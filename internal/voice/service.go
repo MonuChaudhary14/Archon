@@ -32,13 +32,13 @@ func NewService() Service {
 	}
 }
 
-func (s *serviceImpl) getGeminiKey() string {
+func (s *serviceImpl) getAllGeminiKeys() []string {
 	keysStr := os.Getenv("GEMINI_API_KEYS")
 	if keysStr == "" {
 		keysStr = os.Getenv("GEMINI_API_KEY")
 	}
 	if keysStr == "" {
-		return ""
+		return nil
 	}
 	keys := strings.Split(keysStr, ",")
 	cleanKeys := make([]string, 0, len(keys))
@@ -48,11 +48,7 @@ func (s *serviceImpl) getGeminiKey() string {
 			cleanKeys = append(cleanKeys, trimmed)
 		}
 	}
-	if len(cleanKeys) == 0 {
-		return ""
-	}
-	idx := atomic.AddUint64(&s.keyIndex, 1) - 1
-	return cleanKeys[idx%uint64(len(cleanKeys))]
+	return cleanKeys
 }
 
 func (s *serviceImpl) TranscribeAudio(ctx context.Context, reader io.Reader, filename string) (string, error) {
@@ -172,8 +168,8 @@ type geminiTTSResponse struct {
 }
 
 func (s *serviceImpl) SynthesizeSpeech(ctx context.Context, text string, voice string) (string, int, error) {
-	apiKey := s.getGeminiKey()
-	if apiKey == "" {
+	keys := s.getAllGeminiKeys()
+	if len(keys) == 0 {
 		return "", 0, fmt.Errorf("GEMINI_API_KEYS not configured on server")
 	}
 
@@ -181,6 +177,34 @@ func (s *serviceImpl) SynthesizeSpeech(ctx context.Context, text string, voice s
 		voice = "Puck"
 	}
 
+	// Optimize text for speech: cap at ~250 characters (1-2 core sentences) for instant sub-second response
+	trimmedText := strings.TrimSpace(text)
+	if len(trimmedText) > 250 {
+		idx := strings.LastIndexAny(trimmedText[:250], ".!?")
+		if idx > 80 {
+			trimmedText = strings.TrimSpace(trimmedText[:idx+1])
+		} else {
+			trimmedText = strings.TrimSpace(trimmedText[:245]) + "..."
+		}
+	}
+
+	// Rotate starting key and failover across all keys if quota/rate limit error occurs
+	startIdx := int(atomic.AddUint64(&s.keyIndex, 1) - 1) % len(keys)
+	var lastErr error
+
+	for i := 0; i < len(keys); i++ {
+		currentKey := keys[(startIdx+i)%len(keys)]
+		audio, rate, err := s.synthesizeWithKey(ctx, trimmedText, voice, currentKey)
+		if err == nil {
+			return audio, rate, nil
+		}
+		lastErr = err
+	}
+
+	return "", 0, fmt.Errorf("gemini tts failed across all keys: %w", lastErr)
+}
+
+func (s *serviceImpl) synthesizeWithKey(ctx context.Context, text string, voice string, apiKey string) (string, int, error) {
 	reqPayload := geminiTTSRequest{}
 	reqPayload.Contents = []struct {
 		Parts []struct {
