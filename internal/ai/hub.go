@@ -45,7 +45,13 @@ func (h *Hub) subscribeToRedis(ctx context.Context, sessionID string, conn WebSo
 	pubsub := h.redisClient.Subscribe(ctx, "session:chat:"+sessionID)
 	defer pubsub.Close()
 
-	ch := pubsub.Channel()
+	// Confirm subscription is active with Redis before reading
+	if _, err := pubsub.Receive(ctx); err != nil && ctx.Err() == nil {
+		log.Printf("Failed to confirm Redis Pub/Sub subscription for session %s: %v", sessionID, err)
+		return
+	}
+
+	ch := pubsub.ChannelSize(1000)
 	for {
 		select {
 		case <-ctx.Done():

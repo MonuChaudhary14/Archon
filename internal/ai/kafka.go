@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,6 +61,39 @@ type AIResponse struct {
 	State     string `json:"state,omitempty"`
 }
 
+func ensureTopics(brokers []string, topics ...string) error {
+	if len(brokers) == 0 {
+		return nil
+	}
+	conn, err := kafka.Dial("tcp", brokers[0])
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	controller, err := conn.Controller()
+	if err != nil {
+		return err
+	}
+
+	controllerConn, err := kafka.Dial("tcp", net.JoinHostPort(controller.Host, strconv.Itoa(controller.Port)))
+	if err != nil {
+		return err
+	}
+	defer controllerConn.Close()
+
+	topicConfigs := make([]kafka.TopicConfig, len(topics))
+	for i, t := range topics {
+		topicConfigs[i] = kafka.TopicConfig{
+			Topic:             t,
+			NumPartitions:     1,
+			ReplicationFactor: 1,
+		}
+	}
+
+	return controllerConn.CreateTopics(topicConfigs...)
+}
+
 func NewKafkaService(hub ConnectionHub) *KafkaService {
 	brokersEnv := os.Getenv("KAFKA_BROKERS")
 	var brokers []string
@@ -66,6 +101,11 @@ func NewKafkaService(hub ConnectionHub) *KafkaService {
 		brokers = []string{"localhost:9092"}
 	} else {
 		brokers = strings.Split(brokersEnv, ",")
+	}
+
+	// Ensure core Kafka topics exist before reader initializes to guarantee partition assignment
+	if err := ensureTopics(brokers, "ai.requests", "ai.responses", "diagram.events", "ai.evaluations"); err != nil {
+		log.Printf("[NewKafkaService] Notice: ensureTopics: %v", err)
 	}
 
 	writer := &kafka.Writer{
@@ -87,6 +127,10 @@ func NewKafkaService(hub ConnectionHub) *KafkaService {
 		GroupID:        groupID,
 		StartOffset:    kafka.FirstOffset,
 		CommitInterval: 10 * time.Millisecond,
+		GroupBalancers: []kafka.GroupBalancer{
+			kafka.RoundRobinGroupBalancer{},
+			kafka.RangeGroupBalancer{},
+		},
 	})
 
 	return &KafkaService{
