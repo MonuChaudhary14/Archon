@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"log"
 	"net/http"
 	"strings"
 
@@ -50,23 +51,29 @@ func (h *Handler) Transcribe(c *gin.Context) {
 
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
+		log.Printf("[Voice] Transcribe: missing 'file' or payload too large: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "missing 'file' field in multipart form or audio exceeds 10MB limit"})
 		return
 	}
 
 	file, err := fileHeader.Open()
 	if err != nil {
+		log.Printf("[Voice] Transcribe: failed to open file: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "failed to open uploaded file"})
 		return
 	}
 	defer file.Close()
 
+	log.Printf("[Voice] Transcribing audio: filename=%s, size=%d bytes", fileHeader.Filename, fileHeader.Size)
+
 	text, err := h.service.TranscribeAudio(c.Request.Context(), file, fileHeader.Filename)
 	if err != nil {
+		log.Printf("[Voice] Transcription error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
+	log.Printf("[Voice] Transcription completed (%d chars): %q", len(text), text)
 	c.JSON(http.StatusOK, TranscribeResponse{
 		Text: text,
 	})

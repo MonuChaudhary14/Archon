@@ -65,11 +65,26 @@ func (s *serviceImpl) TranscribeAudio(ctx context.Context, reader io.Reader, fil
 	writer := multipart.NewWriter(body)
 
 	if filename == "" {
-		filename = "audio.webm"
+		filename = "speech.webm"
 	}
-	part, err := writer.CreateFormFile("file", filename)
+
+	mimeType := "audio/webm"
+	lowerName := strings.ToLower(filename)
+	if strings.HasSuffix(lowerName, ".wav") {
+		mimeType = "audio/wav"
+	} else if strings.HasSuffix(lowerName, ".mp4") || strings.HasSuffix(lowerName, ".m4a") {
+		mimeType = "audio/mp4"
+	} else if strings.HasSuffix(lowerName, ".ogg") {
+		mimeType = "audio/ogg"
+	}
+
+	h := make(map[string][]string)
+	h["Content-Disposition"] = []string{fmt.Sprintf(`form-data; name="file"; filename="%s"`, filename)}
+	h["Content-Type"] = []string{mimeType}
+
+	part, err := writer.CreatePart(h)
 	if err != nil {
-		return "", fmt.Errorf("failed to create multipart form file: %w", err)
+		return "", fmt.Errorf("failed to create multipart form part: %w", err)
 	}
 	if _, err := io.Copy(part, reader); err != nil {
 		return "", fmt.Errorf("failed to copy audio buffer: %w", err)
