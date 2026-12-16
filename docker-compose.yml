@@ -18,7 +18,7 @@ services:
       redis:
         condition: service_started
       kafka:
-        condition: service_started
+        condition: service_healthy
       jaeger:
         condition: service_started
     restart: unless-stopped
@@ -117,7 +117,7 @@ services:
       db:
         condition: service_healthy
       kafka:
-        condition: service_started
+        condition: service_healthy
       qdrant:
         condition: service_started
       temporal:
@@ -191,6 +191,12 @@ services:
     volumes:
       - kafka_data:/var/lib/kafka/data
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
 
   kafka-ui:
     image: provectuslabs/kafka-ui:v0.7.2
@@ -246,7 +252,7 @@ services:
       db:
         condition: service_healthy
       kafka:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
 
   debezium-init:
