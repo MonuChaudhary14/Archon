@@ -31,4 +31,6 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, jwtSecret string, rep
 	protected := rg.Group("/")
 	protected.Use(AuthMiddleware(jwtSecret, repo))
 	protected.POST("/logout", handler.Logout)
+	protected.GET("/password-status", handler.GetPasswordStatus)
+	protected.POST("/change-password", handler.ChangePassword)
 }

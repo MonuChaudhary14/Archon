@@ -58,3 +58,12 @@ type ResendOTPRequest struct {
 	Email  string `json:"email" binding:"required,email"`
 	Intent string `json:"intent" binding:"required,oneof=register forgot_password"`
 }
+
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password" binding:"required,min=8,max=30"`
+}
+
+type PasswordStatusResponse struct {
+	HasPassword bool `json:"has_password"`
+}

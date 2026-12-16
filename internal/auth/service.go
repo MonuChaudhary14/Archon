@@ -15,6 +15,8 @@ type AuthService interface {
 	ResetPassword(ctx context.Context, req ResetPasswordRequest,) error
 	VerifyResetOTP(ctx context.Context, req VerifyResetOTPRequest,) (*VerifyResetOTPResponse, error)
 	ResendOTP(ctx context.Context,req ResendOTPRequest,) error
+	GetPasswordStatus(ctx context.Context, userID uint) (*PasswordStatusResponse, error)
+	ChangePassword(ctx context.Context, userID uint, req ChangePasswordRequest) error
 }
 
 type authService struct {

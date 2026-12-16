@@ -112,3 +112,50 @@ func (s *authService) ResetPassword(
 
 	return err
 }
+
+func (s *authService) GetPasswordStatus(
+	ctx context.Context,
+	userID uint,
+) (*PasswordStatusResponse, error) {
+	user, err := s.userRepository.FindByID(ctx, userID)
+	if err != nil {
+		return nil, ErrUserNotFound
+	}
+
+	return &PasswordStatusResponse{
+		HasPassword: user.PasswordHash != "",
+	}, nil
+}
+
+func (s *authService) ChangePassword(
+	ctx context.Context,
+	userID uint,
+	req ChangePasswordRequest,
+) error {
+	user, err := s.userRepository.FindByID(ctx, userID)
+	if err != nil {
+		return ErrUserNotFound
+	}
+
+	// Users who already have a password must verify their current password.
+	// OAuth-only users (PasswordHash == "") can set an initial password directly.
+	if user.PasswordHash != "" {
+		if req.CurrentPassword == "" {
+			return ErrInvalidCredentials
+		}
+		if err := CheckPassword(req.CurrentPassword, user.PasswordHash); err != nil {
+			return ErrInvalidCredentials
+		}
+	}
+
+	if !validator.IsStrongPassword(req.NewPassword) {
+		return ErrWeakPassword
+	}
+
+	hashedPassword, err := HashPassword(req.NewPassword)
+	if err != nil {
+		return err
+	}
+
+	return s.userRepository.UpdatePassword(ctx, user.Email, hashedPassword)
+}
