@@ -103,9 +103,23 @@ func NewKafkaService(hub ConnectionHub) *KafkaService {
 		brokers = strings.Split(brokersEnv, ",")
 	}
 
-	// Ensure core Kafka topics exist before reader initializes to guarantee partition assignment
-	if err := ensureTopics(brokers, "ai.requests", "ai.responses", "diagram.events", "ai.evaluations"); err != nil {
-		log.Printf("[NewKafkaService] Notice: ensureTopics: %v", err)
+	// Wait for Kafka to be reachable and ensure core topics exist before reader initializes
+	for attempt := 1; attempt <= 15; attempt++ {
+		err := ensureTopics(
+			brokers,
+			"ai.requests",
+			"ai.responses",
+			"diagram.events",
+			"ai.evaluations",
+			"ai.requests.retry.10s",
+			"ai.requests.retry.60s",
+			"ai.requests.dlq",
+		)
+		if err == nil {
+			break
+		}
+		log.Printf("[NewKafkaService] ensureTopics attempt %d/15 failed: %v", attempt, err)
+		time.Sleep(2 * time.Second)
 	}
 
 	writer := &kafka.Writer{
@@ -201,6 +215,7 @@ func (k *KafkaService) StartConsuming() {
 		msg, err := k.reader.ReadMessage(context.Background())
 		if err != nil {
 			log.Printf("Kafka read error: %v\n", err)
+			time.Sleep(2 * time.Second)
 			continue
 		}
 
