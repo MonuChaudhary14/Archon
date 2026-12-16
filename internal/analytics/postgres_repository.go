@@ -243,9 +243,10 @@ func (r *postgresRepository) getHeatmapDays(ctx context.Context, userID int) []m
 			UNION ALL
 			SELECT DATE(created_at) AS act_date FROM quiz_attempts WHERE user_id = $1
 		) sub
+		WHERE act_date >= CURRENT_DATE - INTERVAL '365 days'
 		GROUP BY act_date
 		ORDER BY act_date DESC
-		LIMIT 90
+		LIMIT 366
 	`
 	rows, err := r.db.Query(ctx, query, userID)
 	if err != nil {
