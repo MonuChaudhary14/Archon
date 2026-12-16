@@ -45,9 +45,16 @@ func (h *Handler) Login(
 		return
 	}
 
+	accessMaxAge := 0
+	refreshMaxAge := 0
+	if req.RememberMe {
+		accessMaxAge = 15 * 60
+		refreshMaxAge = 30 * 24 * 60 * 60
+	}
+
 	c.SetSameSite(http.SameSiteNoneMode)
-	c.SetCookie("access_token", resp.AccessToken, 15*60, "/", "", true, true)
-	c.SetCookie("refresh_token", resp.RefreshToken, 7*24*60*60, "/", "", true, true)
+	c.SetCookie("access_token", resp.AccessToken, accessMaxAge, "/", "", true, true)
+	c.SetCookie("refresh_token", resp.RefreshToken, refreshMaxAge, "/", "", true, true)
 
 	response.Success(c, http.StatusOK, "logged in successfully", resp)
 }

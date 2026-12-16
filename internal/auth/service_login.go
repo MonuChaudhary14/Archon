@@ -51,14 +51,17 @@ func (s *authService) Login(
 		refreshToken,
 	)
 
+	refreshTTL := 24 * time.Hour
+	if req.RememberMe {
+		refreshTTL = 30 * 24 * time.Hour
+	}
+
 	err = s.userRepository.SaveRefreshToken(
 		ctx,
 		&RefreshToken{
 			UserID:    user.ID,
 			TokenHash: refreshTokenHash,
-			ExpiresAt: time.Now().Add(
-				30 * 24 * time.Hour,
-			),
+			ExpiresAt: time.Now().Add(refreshTTL),
 		},
 	)
 
